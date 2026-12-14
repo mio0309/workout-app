@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>筋トレデータ管理＆1RM分析システム (C言語 + WebAssembly)</title>
+    <style>
+        body { font-family: sans-serif; max-width: 700px; margin: 30px auto; padding: 0 15px; background: #f4f6f9; color: #333; }
+        h1 { font-size: 1.5rem; color: #1a202c; border-bottom: 3px solid #3182ce; padding-bottom: 8px; }
+        .badge { background: #3182ce; color: white; font-size: 0.75rem; padding: 3px 8px; border-radius: 4px; vertical-align: middle; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        label { display: block; font-size: 0.85rem; font-weight: bold; margin-bottom: 4px; }
+        input { width: 100%; padding: 8px; border: 1px solid #cbd5e0; border-radius: 4px; box-sizing: border-box; }
+        button { width: 100%; margin-top: 15px; padding: 12px; background: #3182ce; color: white; border: none; border-radius: 6px; font-size: 1rem; font-weight: bold; cursor: pointer; }
+        button:hover { background: #2b6cb0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
+        th, td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+        th { background: #edf2f7; }
+        .num { text-align: right; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>筋トレデータ管理＆1RM分析 <span class="badge">Powered by C / Wasm</span></h1>
+
+    <div class="card">
+        <div class="form-grid">
+            <div>
+                <label>日付</label>
+                <input type="date" id="date">
+            </div>
+            <div>
+                <label>種目名</label>
+                <input type="text" id="exercise" placeholder="例: ベンチプレス">
+            </div>
+            <div>
+                <label>重量 (kg)</label>
+                <input type="number" id="weight" step="0.5" placeholder="例: 80">
+            </div>
+            <div>
+                <label>回数 (reps)</label>
+                <input type="number" id="reps" placeholder="例: 10">
+            </div>
+            <div>
+                <label>セット数 (sets)</label>
+                <input type="number" id="sets" value="3">
+            </div>
+        </div>
+        <button onclick="addRecord()">記録を追加（C言語エンジンで計算）</button>
+    </div>
+
+    <div class="card">
+        <h2 style="font-size: 1.1rem; margin-top: 0;">トレーニング履歴</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>日付</th>
+                    <th>種目</th>
+                    <th class="num">内容</th>
+                    <th class="num">推定1RM</th>
+                    <th class="num">総負荷量</th>
+                </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+        </table>
+    </div>
+
+    <!-- C言語から生成されたWebAssemblyを読み込む -->
+    <script src="calculator.js"></script>
+    <script>
+        document.getElementById('date').valueAsDate = new Date();
+        let records = JSON.parse(localStorage.getItem('workouts') || '[]');
+
+        function renderTable() {
+            const tbody = document.getElementById('history-body');
+            tbody.innerHTML = records.map(r => `
+                <tr>
+                    <td>${r.date}</td>
+                    <td>${r.exercise}</td>
+                    <td class="num">${r.weight}kg × ${r.reps}回 × ${r.sets}set</td>
+                    <td class="num" style="color:#3182ce;">${r.est1rm.toFixed(1)} kg</td>
+                    <td class="num">${r.volume.toFixed(1)} kg</td>
+                </tr>
+            `).join('');
+        }
+
+        function addRecord() {
+            const date = document.getElementById('date').value;
+            const exercise = document.getElementById('exercise').value.trim();
+            const weight = parseFloat(document.getElementById('weight').value);
+            const reps = parseInt(document.getElementById('reps').value, 10);
+            const sets = parseInt(document.getElementById('sets').value, 10);
+
+            if (!date || !exercise || isNaN(weight) || weight <= 0 || isNaN(reps) || reps <= 0 || isNaN(sets) || sets <= 0) {
+                alert("すべての項目に正しい値を入力してください。");
+                return;
+            }
+
+            // ここでC言語の関数（calculate_1rm と calculate_volume）を直接呼び出している！
+            const est1rm = Module.ccall('calculate_1rm', 'number', ['number', 'number'], [weight, reps]);
+            const volume = Module.ccall('calculate_volume', 'number', ['number', 'number', 'number'], [weight, reps, sets]);
+
+            records.unshift({ date, exercise, weight, reps, sets, est1rm, volume });
+            localStorage.setItem('workouts', JSON.stringify(records));
+            renderTable();
+            document.getElementById('exercise').value = '';
+        }
+
+        renderTable();
+    </script>
+</body>
+</html>
